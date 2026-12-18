@@ -11,15 +11,20 @@ class WorkerMessaging {
         this.messageIdCounter = 0;
         this.pendingRequests = new Map();
         this.worker = null;
+        this.events = {};
         this.defaultTimeout = 30000; // 30 seconds
     }
 
     /**
      * Initialize with worker instance
      * Sets up central onmessage handler for all worker responses
+     *
+     * @param {Worker} worker
+     * @param {object} events - Handlers by action, for messages that don't answer a request
      */
-    init(worker) {
+    init(worker, events = {}) {
         this.worker = worker;
+        this.events = events;
         this.worker.onmessage = this.handleMessage.bind(this);
     }
 
@@ -79,6 +84,11 @@ class WorkerMessaging {
     handleMessage({ data }) {
         const { messageId, action } = data;
 
+        if (this.events[action]) {
+            this.events[action](data);
+            return;
+        }
+
         // Handle error messages
         if (action === "ERROR") {
             if (messageId && this.pendingRequests.has(messageId)) {
@@ -99,10 +109,8 @@ class WorkerMessaging {
 
             // Define which actions are final (resolve the promise)
             const finalActions = [
-                "RETURN_EDIT_TILES",
                 "RETURN_DONE",
                 "RETURN_WORLD_OBJECT",
-                "RETURN_LAYERS_IMAGES",
                 "RETURN_NEW_WORLD_FILE",
                 "RETURN_TILE_DATA"
             ];
@@ -129,15 +137,6 @@ class WorkerMessaging {
                         break;
                     case "RETURN_PARSING_PERCENT":
                         callbacks.onParseProgress?.(data.percent);
-                        break;
-                    case "RETURN_RENDERING_PERCENT_INCOMING":
-                        callbacks.onRenderingStart?.();
-                        break;
-                    case "RETURN_RENDERING_PERCENT":
-                        callbacks.onRenderingProgress?.(data.percent);
-                        break;
-                    case "RETURN_LAYERS_IMAGES_INCOMING":
-                        callbacks.onRenderingDone?.();
                         break;
                     case "RETURN_SAVING_PERCENT_INCOMING":
                         callbacks.onSaveStart?.();

@@ -363,119 +363,42 @@ export function getTileVariantIndex(id, frameX = 0, frameY = 0, x = 0, y = 0) {
     }
 }
 
+// Illuminant paint is a leftover from older versions and has no color.
+// Shadow and negative change the color of the tile instead of covering it.
+const SHADOW_PAINT = 29, NEGATIVE_PAINT = 30, ILLUMINANT_PAINT = 31;
+
 /**
- * Get rendered RGBA color for a single tile
+ * Color of a block or wall with its coating and special paint, without normal paint
  *
- * @param {Object} tile - Tile object from world data or constructed for tool
- * @param {number} layer - LAYERS enum value
- * @param {number|undefined} id - Explicit ID (overrides tile.blockId/wallId)
- * @param {number} x - Tile X coordinate (for variant calculation)
- * @param {number} y - Tile Y coordinate (for variant calculation)
- * @param {Object|null} tileEditOptions - Optional editing options (affects conditional rendering)
+ * @param {number} layer - LAYERS.TILES or LAYERS.WALLS
+ * @param {number} id - Block or wall ID
+ * @param {Object} tile - paint, invisible, fullBright, and frameX, frameY, x, y for the color variant
  * @returns {{r: number, g: number, b: number, a: number}} RGBA color
  */
-export function getTileColor(tile, layer, id, x, y, tileEditOptions = null) {
-    // Determine effective ID
-    let effectiveId = id;
-    if (effectiveId === undefined) {
-        effectiveId = layer === LAYERS.TILES ? tile.blockId :
-                     layer === LAYERS.WALLS ? tile.wallId :
-                     layer === LAYERS.LIQUIDS ? tile.liquidType : undefined;
-    }
+export function getTileColor(layer, id, { paint, invisible, fullBright, frameX, frameY, x, y }) {
+    const colorData = colors[layer][id];
+    const baseColor = colorData.r !== undefined
+        ? colorData
+        : colorData[getTileVariantIndex(id, frameX, frameY, x, y)] || colorData[0];
 
-    if (effectiveId === undefined) {
-        return { r: 0, g: 0, b: 0, a: 0 }; // Transparent
-    }
+    const brightness = getCoatingBrightness(!!invisible, !!fullBright);
 
-    // Check if we should render base color (conditional logic)
-    const shouldRenderBaseColor = !tileEditOptions ||
-        (layer === LAYERS.TILES && tileEditOptions.editBlockId) ||
-        (layer === LAYERS.WALLS && tileEditOptions.editWallId) ||
-        (layer !== LAYERS.TILES && layer !== LAYERS.WALLS);
+    if (paint === SHADOW_PAINT || paint === NEGATIVE_PAINT)
+        return applySpecialPaint(baseColor, paint, brightness, layer === LAYERS.WALLS);
 
-    if (!shouldRenderBaseColor) {
-        return { r: 0, g: 0, b: 0, a: 0 };
-    }
-
-    // Get base color (handle variants)
-    const colorData = colors[layer][effectiveId];
-    if (!colorData) {
-        return { r: 0, g: 0, b: 0, a: 0 };
-    }
-
-    let baseColor;
-    if (colorData.r !== undefined) {
-        // Single color tile
-        baseColor = colorData;
-    } else {
-        // Multi-variant tile
-        const variantIndex = getTileVariantIndex(
-            effectiveId,
-            tile.frameX || 0,
-            tile.frameY || 0,
-            x, y
-        );
-        baseColor = colorData[variantIndex] || colorData[0];
-    }
-
-    // Get coating properties
-    let invisibleCoating, fullBrightCoating;
-    if (layer === LAYERS.TILES) {
-        invisibleCoating = tile.invisibleBlock ||
-            (tileEditOptions?.editInvisibleBlock && tileEditOptions.invisibleBlock);
-        fullBrightCoating = tile.fullBrightBlock ||
-            (tileEditOptions?.editFullBrightBlock && tileEditOptions.fullBrightBlock);
-    } else if (layer === LAYERS.WALLS) {
-        invisibleCoating = tile.invisibleWall ||
-            (tileEditOptions?.editInvisibleWall && tileEditOptions.invisibleWall);
-        fullBrightCoating = tile.fullBrightWall ||
-            (tileEditOptions?.editFullBrightWall && tileEditOptions.fullBrightWall);
-    }
-
-    const brightness = getCoatingBrightness(invisibleCoating, fullBrightCoating);
-
-    // Get paint ID
-    let paintId = layer === LAYERS.TILES ?
-        (tile.blockColor || (tileEditOptions?.editBlockColor ? tileEditOptions.blockColor : null)) :
-        layer === LAYERS.WALLS ?
-        (tile.wallColor || (tileEditOptions?.editWallColor ? tileEditOptions.wallColor : null)) :
-        null;
-
-    // Apply special paints to base color
-    if (paintId === 29 || paintId === 30) {
-        return applySpecialPaint(baseColor, paintId, brightness, layer === LAYERS.WALLS);
-    }
-
-    // Normal rendering: apply brightness only
     return applyBrightness(baseColor, brightness);
 }
 
 /**
- * Get rendered color for paint layer
+ * Color that a normal paint puts over a block or wall
  *
- * @param {Object} tile - Tile object from world data
- * @param {number} layer - Paint layer (TILEPAINT or WALLPAINT)
- * @param {number} paintId - Paint color ID
- * @param {number} x - Tile X coordinate
- * @param {number} y - Tile Y coordinate
- * @param {Object|null} tileEditOptions - Optional editing options
- * @returns {{r: number, g: number, b: number, a: number}|null} RGBA or null
+ * @param {number} layer - LAYERS.TILEPAINT or LAYERS.WALLPAINT
+ * @param {number} paint - Paint ID
+ * @returns {{r: number, g: number, b: number, a: number}|null} RGBA, or null when nothing is put over it
  */
-export function getPaintColor(tile, layer, paintId, x, y, tileEditOptions = null) {
-    // Only render normal paints (not 0, 31, 29, 30)
-    if (!paintId || paintId === 0 || paintId === 31 || paintId === 29 || paintId === 30) {
+export function getPaintColor(layer, paint) {
+    if (!paint || paint === SHADOW_PAINT || paint === NEGATIVE_PAINT || paint === ILLUMINANT_PAINT)
         return null;
-    }
 
-    // Check if there's a base tile/wall to paint
-    const hasBase = layer === LAYERS.TILEPAINT ?
-        (tile.blockId !== undefined) :
-        (tile.wallId !== undefined && tile.wallId !== 0);
-
-    if (!hasBase) {
-        return null;
-    }
-
-    const paintColor = colors[layer][paintId];
-    return paintColor || null;
+    return colors[layer][paint] || null;
 }

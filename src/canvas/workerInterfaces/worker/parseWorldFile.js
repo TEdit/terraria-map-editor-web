@@ -1,4 +1,5 @@
 import workerState from "../../workerState.js";
+import { resetHistory } from "./undo.js";
 
 import { FileReader } from "terraria-world-file";
 import { fileLoader } from "terraria-world-file/browser";
@@ -55,13 +56,18 @@ export default async function(data, messageId) {
     }
 
     workerState.worldObject = worldObject;
+    resetHistory();
 
     postMessage({
         action: "RETURN_WORLD_OBJECT",
         messageId,
         worldObject: {
             ...workerState.worldObject,
-            tiles: undefined
+            // only edited and saved here, see saveWorldFile
+            tiles: undefined,
+            chests: undefined,
+            signs: undefined,
+            tileEntities: undefined
         }
     });
 }

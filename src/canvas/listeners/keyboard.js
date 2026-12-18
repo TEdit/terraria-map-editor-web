@@ -1,128 +1,56 @@
 import Main from "../main.js";
-import LAYERS from "../../utils/dbs/LAYERS.js";
-import { copySelection, pasteClipboard, clearSelection } from "../workerInterfaces/main/clipboard.js";
-import { performUndo } from "../workerInterfaces/main/undo.js";
-import { renderFromWorldData } from "../../utils/colorApplication.js";
+import { undo, redo, runWorldCommand } from "../extensions/history.js";
+import { copySelection, cutSelection, pasteClipboard, clearSelection } from "../workerInterfaces/main/clipboard.js";
 
-/**
- * Re-render all 7 layers for the given updated tiles from worker response.
- */
-function renderAllLayers(updatedTiles) {
-    if (!updatedTiles || updatedTiles.length === 0) return;
+const NON_TEXT_INPUTS = ["button", "checkbox", "color", "file", "radio", "range", "reset", "submit"];
 
-    const maxTilesX = Main.state.canvas.worldObject.header.maxTilesX;
-    const maxTilesY = Main.state.canvas.worldObject.header.maxTilesY;
-
-    // Build tilesData lookup and coordinate array from worker response
-    const tilesData = {};
-    const tilesArray = [];
-    updatedTiles.forEach(({ x, y, tile }) => {
-        tilesData[`${x},${y}`] = tile;
-        tilesArray.push([x, y]);
-    });
-
-    // Calculate dirty rect from tile coordinates
-    let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
-    tilesArray.forEach(([x, y]) => {
-        if (x < minX) minX = x;
-        if (y < minY) minY = y;
-        if (x > maxX) maxX = x;
-        if (y > maxY) maxY = y;
-    });
-    const dirtyRect = { x: minX, y: minY, width: maxX - minX + 1, height: maxY - minY + 1 };
-
-    // Re-render every tile-based layer for the affected area
-    // BACKGROUND is skipped — it's a static gradient rendered once by the worker
-    Object.values(LAYERS).forEach(layer => {
-        if (layer === LAYERS.BACKGROUND) return;
-        renderFromWorldData(tilesArray, layer, maxTilesX, maxTilesY, tilesData);
-        Main.updateLayers(layer, dirtyRect);
-    });
+// Text fields have their own copy, paste, undo and delete
+function isTextField(el) {
+    return el?.isContentEditable || el?.tagName === "TEXTAREA" ||
+        (el?.tagName === "INPUT" && !NON_TEXT_INPUTS.includes(el.type));
 }
 
-/**
- * Sync container data from worker response back to main thread state.
- */
-function syncContainers(response) {
-    if (response.chests && Main.state.canvas.worldObject.chests) {
-        Main.state.canvas.worldObject.chests.chests = response.chests;
-    }
-    if (response.signs && Main.state.canvas.worldObject.signs) {
-        Main.state.canvas.worldObject.signs.signs = response.signs;
-    }
-    if (response.tileEntities && Main.state.canvas.worldObject.tileEntities) {
-        Main.state.canvas.worldObject.tileEntities.entities = response.tileEntities;
+function getShortcut(e) {
+    if (e.altKey) return null;
+    if (e.key === "Delete") return "delete";
+    if (!e.ctrlKey && !e.metaKey) return null;
+
+    // Caps lock changes the letter's case
+    const key = e.key.toLowerCase();
+    // The other combinations with shift belong to the browser
+    if (e.shiftKey) return key === "z" ? "redo" : null;
+
+    switch (key) {
+        case "c": return "copy";
+        case "x": return "cut";
+        case "v": return "paste";
+        case "z": return "undo";
+        case "y": return "redo";
+        default: return null;
     }
 }
 
 export default function onKeyDown(e) {
-    if (!Main.state?.canvas?.running) return;
+    if (!Main.state?.canvas?.running || isTextField(e.target)) return;
 
-    const isCtrl = e.ctrlKey || e.metaKey;
+    const shortcut = getShortcut(e);
+    const selection = Main.state.selection;
+    const [anchorX, anchorY] = [Main.mousePosImageX, Main.mousePosImageY];
+    let run;
 
-    // Ctrl+C: Copy selection
-    if (isCtrl && e.key === "c") {
-        const sel = Main.state.selection;
-        if (!sel?.active) return;
+    if (shortcut === "undo") run = undo;
+    else if (shortcut === "redo") run = redo;
+    else if (shortcut === "paste" && anchorX !== undefined)
+        run = () => runWorldCommand(() => pasteClipboard(anchorX, anchorY));
+    else if (shortcut === "copy" && selection?.active)
+        run = () => runWorldCommand(() => copySelection(selection));
+    else if (shortcut === "delete" && selection?.active)
+        run = () => runWorldCommand(() => clearSelection(selection));
+    else if (shortcut === "cut" && selection?.active)
+        run = () => runWorldCommand(() => cutSelection(selection));
 
-        e.preventDefault();
-        copySelection(sel).catch(err => console.error("Copy failed:", err));
-    }
+    if (!run) return;
 
-    // Ctrl+X: Cut (copy + clear)
-    else if (isCtrl && e.key === "x") {
-        const sel = Main.state.selection;
-        if (!sel?.active) return;
-
-        e.preventDefault();
-        copySelection(sel)
-            .then(() => clearSelection(sel))
-            .then(response => {
-                renderAllLayers(response.updatedTiles);
-                syncContainers(response);
-            })
-            .catch(err => console.error("Cut failed:", err));
-    }
-
-    // Ctrl+V: Paste at mouse position
-    else if (isCtrl && e.key === "v") {
-        const anchorX = Main.mousePosImageX;
-        const anchorY = Main.mousePosImageY;
-        if (anchorX === undefined || anchorY === undefined) return;
-
-        e.preventDefault();
-        pasteClipboard(anchorX, anchorY)
-            .then(response => {
-                renderAllLayers(response.updatedTiles);
-                syncContainers(response);
-            })
-            .catch(err => console.error("Paste failed:", err));
-    }
-
-    // Ctrl+Z: Undo
-    else if (isCtrl && e.key === "z") {
-        e.preventDefault();
-        performUndo()
-            .then(response => {
-                renderAllLayers(response.updatedTiles);
-                if (response.chests || response.signs || response.tileEntities) {
-                    syncContainers(response);
-                }
-            })
-            .catch(err => console.error("Undo failed:", err));
-    }
-
-    // Delete: Clear selection (no copy)
-    else if (e.key === "Delete") {
-        const sel = Main.state.selection;
-        if (!sel?.active) return;
-
-        e.preventDefault();
-        clearSelection(sel)
-            .then(response => {
-                renderAllLayers(response.updatedTiles);
-                syncContainers(response);
-            })
-            .catch(err => console.error("Delete failed:", err));
-    }
+    e.preventDefault();
+    run().catch(error => console.error(`${shortcut} failed:`, error));
 }

@@ -35,26 +35,14 @@ export default async function() {
     store.dispatch(stateChange(["canvas", "worldObject"], worldObject));
     console.log(worldObject);
 
-    const { layersImages } = await Main.workerInterfaces.renderLayersImages({
-        onRenderingStart: () => {
-            store.dispatch(stateChange(["status", "description"], "Rendering"));
-        },
-
-        onRenderingProgress: (percent) => {
+    store.dispatch(stateChange(["status", "description"], "Rendering"));
+    Main.createWorldCanvas();
+    await Main.extensions.renderWorld({
+        onProgress: (percent) => {
             store.dispatch(stateChange(["status", "percent"], percent));
-        },
-
-        onRenderingDone: () => {
-            store.dispatch(stateChange(["status", "description"], "Copying...")); //copying images from the worker takes time
         }
     });
 
-    if (layersImages === null) {
-        Main.extensions.closeMap();
-        return;
-    }
-
-    Main.layersImages = layersImages;
     Main.loop.start();
     store.dispatch(stateChange([
         [["status", "description"], "Finished"],

@@ -3,7 +3,6 @@ import "../utils/polyfills/polyfill-requestAnimationFrame.js";
 import store from "../state/store.js";
 import { stateChange } from "../state/state.js";
 
-import LAYERS from "../utils/dbs/LAYERS.js";
 import sprite, { NPCsSprites, WorldPointsSprites } from "../utils/dbs/sprites.js";
 
 import extensions from "./extensions/index.js";
@@ -26,7 +25,7 @@ import onKeyDown from "./listeners/keyboard.js";
 let Main = new function() {
     this.state;
     this.canvas, this.ctx;
-    this.layersImages, this.layersCtxs;
+    this.worldCtx; // one pixel per tile, all visible layers blended, drawn by the worker
     this.worker;
 
     this.zoomLevel;
@@ -55,7 +54,15 @@ let Main = new function() {
         this.worker = new Worker(new URL("./worker.js", import.meta.url), { type: "module" });
 
         // Initialize WorkerMessaging with new worker (sets up message handler)
-        WorkerMessaging.init(this.worker);
+        WorkerMessaging.init(this.worker, {
+            PIXELS: this.drawPixels,
+            HISTORY: ({ canUndo, canRedo }) => {
+                store.dispatch(stateChange([
+                    [["canvas", "canUndo"], canUndo],
+                    [["canvas", "canRedo"], canRedo]
+                ]));
+            }
+        });
     }
 
     this.init = (canvasEl) => {
@@ -69,7 +76,8 @@ let Main = new function() {
             this.canvas.addEventListener("click", listenerWrapper(onCanvasClick));
             this.canvas.addEventListener("wheel", listenerWrapper(onCanvasWheel));
             this.canvas.addEventListener("mousedown", listenerWrapper(onCanvasMouseDown));
-            this.canvas.addEventListener("mouseup", listenerWrapper(onCanvasMouseUp));
+            // on the document, so letting go outside of the canvas also ends a drag
+            document.addEventListener("mouseup", listenerWrapper(onCanvasMouseUp));
             this.canvas.addEventListener("mousemove", listenerWrapper(onCanvasMouseMove));
             this.canvas.addEventListener("mouseover", listenerWrapper(onCanvasMouseOver));
             this.canvas.addEventListener("mouseleave", listenerWrapper(onCanvasMouseLeave));
@@ -81,41 +89,21 @@ let Main = new function() {
             document.addEventListener("keydown", onKeyDown);
     }
 
-    this.updateLayers = (LAYER, dirtyRect = null) => {
-        if (LAYER) {
-            if (dirtyRect) {
-                // OPTIMIZATION: Only copy the dirty rectangle instead of entire canvas
-                const { x, y, width, height } = dirtyRect;
-                this.layersCtxs[LAYER].putImageData(
-                    this.layersImages[LAYER],
-                    0, 0,  // Destination position (always 0,0 since we're updating the whole canvas)
-                    x, y,  // Source position (dirty region top-left)
-                    width, height  // Size of dirty region
-                );
-            } else {
-                // Full canvas update (used for initial render, full redraw, etc.)
-                this.layersCtxs[LAYER].putImageData(this.layersImages[LAYER], 0, 0);
-            }
-        } else {
-            // Update all layers (full render only, no dirty rect support)
-            Object.values(LAYERS).forEach(LAYER => {
-                this.layersCtxs[LAYER].putImageData(this.layersImages[LAYER], 0, 0);
-            });
-        }
+    this.createWorldCanvas = () => {
+        const { maxTilesX, maxTilesY } = this.state.canvas.worldObject.header;
+        this.worldCtx = document.createElement("canvas").getContext("2d");
+        this.worldCtx.canvas.width = maxTilesX;
+        this.worldCtx.canvas.height = maxTilesY;
+    }
+
+    this.drawPixels = ({ x, y, width, height, pixels }) => {
+        this.worldCtx?.putImageData(new ImageData(new Uint8ClampedArray(pixels), width, height), x, y);
     }
 
     this.loop = {};
     let temp0, temp1, temp2, temp3;
 
     this.loop.start = () => {
-        this.layersCtxs = Object.values(LAYERS).map(LAYER => {
-            const _tmpCtx = document.createElement("canvas").getContext("2d");
-            _tmpCtx.canvas.width = this.state.canvas.worldObject.header.maxTilesX;
-            _tmpCtx.canvas.height = this.state.canvas.worldObject.header.maxTilesY;
-            return _tmpCtx;
-        });
-        this.updateLayers();
-
         this.posX = 0;
         this.posY = 0;
         this.zoomLevel = 0;
@@ -132,10 +120,13 @@ let Main = new function() {
 
     this.loop.stop = () => {
         this.state.canvas.running = false;
-        delete this.layersImages;
-        delete this.layersCtxs;
+        delete this.worldCtx;
         this.resetWorker();
-        store.dispatch(stateChange(["canvas", "running"], false));
+        store.dispatch(stateChange([
+            [["canvas", "running"], false],
+            [["canvas", "canUndo"], false],
+            [["canvas", "canRedo"], false]
+        ]));
     }
 
     this.loop.tick = () => {
@@ -206,14 +197,11 @@ let Main = new function() {
     }
 
     this.loop.drawLayers = () => {
-        Object.values(LAYERS).forEach(LAYER => {
-            if (this.state.layersVisibility[LAYER])
-                this.ctx.drawImage(this.layersCtxs[LAYER].canvas,
-                    this.posX, this.posY,
-                    this.viewWidthTiles, this.viewHeightTiles,
-                    0, 0,
-                    this.canvas.width, this.canvas.height);
-        });
+        this.ctx.drawImage(this.worldCtx.canvas,
+            this.posX, this.posY,
+            this.viewWidthTiles, this.viewHeightTiles,
+            0, 0,
+            this.canvas.width, this.canvas.height);
 
         // Check if sprite image is loaded before drawing
         if (!sprite.complete || sprite.naturalWidth === 0) {

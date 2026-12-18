@@ -19,27 +19,6 @@ export default async function() {
         },
     });
 
-    const { layersImages } = await Main.workerInterfaces.renderLayersImages({
-        onRenderingStart: () => {
-            store.dispatch(stateChange(["status", "description"], "Rendering"));
-        },
-
-        onRenderingProgress: (percent) => {
-            store.dispatch(stateChange(["status", "percent"], percent));
-        },
-
-        onRenderingDone: () => {
-            store.dispatch(stateChange(["status", "description"], "Copying...")); //copying images from the worker takes time
-        }
-    });
-
-    if (layersImages === null) {
-        Main.extensions.closeMap();
-        return;
-    }
-
-    Main.layersImages = layersImages;
-    Main.updateLayers();
     store.dispatch(stateChange([
         [["status", "description"], "Finished"],
         [["status", "loading"], false]

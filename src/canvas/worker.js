@@ -10,8 +10,12 @@ self.onmessage = async ({ data }) => {
                 await workerInterfaces.parseWorldFile(data, messageId);
                 break;
 
-            case "RENDER_LAYERS_IMAGES":
-                await workerInterfaces.renderLayersImages(data, messageId);
+            case "RENDER_WORLD":
+                await workerInterfaces.renderWorld(data, messageId);
+                break;
+
+            case "EXPORT_IMAGE":
+                await workerInterfaces.exportImage(messageId);
                 break;
 
             case "SAVE_WORLD_FILE":
@@ -42,6 +46,10 @@ self.onmessage = async ({ data }) => {
                 await workerInterfaces.copySelection(data, messageId);
                 break;
 
+            case "CUT_SELECTION":
+                await workerInterfaces.cutSelection(data, messageId);
+                break;
+
             case "PASTE_CLIPBOARD":
                 await workerInterfaces.pasteClipboard(data, messageId);
                 break;
@@ -55,7 +63,11 @@ self.onmessage = async ({ data }) => {
                 break;
 
             case "UNDO":
-                await workerInterfaces.performUndo(data, messageId);
+                await workerInterfaces.performUndo(messageId);
+                break;
+
+            case "REDO":
+                await workerInterfaces.performRedo(messageId);
                 break;
         }
     } catch (e) {
