@@ -1,7 +1,36 @@
 {
-    "appVersion": "4.0.1",
-    "ingameSupportedVersion": "1.4.4.9",
+    "appVersion": "4.2.0",
+    "ingameSupportedVersion": "1.4.6.2",
     "changelog": {
+        "4.2.0": {
+            "date": "Dec 18, 2026",
+            "changes": [
+                "Added support for Terraria 1.4.6",
+                "Added No Spiders seed option",
+                "Every tile edit can now be undone and redone",
+                "World rendering uses less memory",
+                "Fixed tools drawing nothing until a block was picked",
+                "Fixed pencil and eraser strokes losing tiles",
+                "Fixed the eraser's all layers option",
+                "Fixed shortcuts firing while typing in text fields"
+            ]
+        },
+        "4.1.1": {
+            "date": "Sep 10, 2026",
+            "changes": [
+                "Added support for Terraria 1.4.5.7 and 1.4.5.8"
+            ]
+        },
+        "4.1.0": {
+            "date": "Feb 26, 2026",
+            "changes": [
+                "Added support for Terraria 1.4.5, with its new blocks, walls and NPCs",
+                "Added copy, cut, paste and undo",
+                "Added more pencil, eraser and paint bucket options, including paints, coatings, slopes and wires",
+                "The editor can be installed as an app",
+                "Moved to tedit.dev"
+            ]
+        },
         "4.0.1": {
             "date": "Jan 18, 2026",
             "changes": [
