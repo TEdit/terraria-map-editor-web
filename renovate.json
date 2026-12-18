@@ -3,5 +3,6 @@
     "extends": [
       "config:recommended",
       ":dependencyDashboard"
-    ]
+    ],
+    "forkProcessing": "enabled"
   }
