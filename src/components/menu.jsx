@@ -11,7 +11,7 @@ import "./styles/menu.css";
  * TODO: shortcuts
  */
 
-function Menu({ stateChange, stateToggle, view, running, user, unsafe, unsafeOnlyTiles, ignoreBounds, drawer, mobile, worldFile}) {
+function Menu({ stateChange, stateToggle, view, running, canUndo, canRedo, user, unsafe, unsafeOnlyTiles, ignoreBounds, drawer, mobile, worldFile}) {
    const DIVIDER = { type: "divider" };
    const config = {
       File: {
@@ -62,13 +62,13 @@ function Menu({ stateChange, stateToggle, view, running, user, unsafe, unsafeOnl
          mobile: false,
          "Undo": {
             type: "button",
-            enabled: false,
-            onClick: () => { console.log("undo") }
+            enabled: canUndo,
+            onClick: menu.onUndo
          },
          "Redo": {
             type: "button",
-            enabled: false,
-            onClick: () => { console.log("redo") }
+            enabled: canRedo,
+            onClick: menu.onRedo
          }
       },
       View: {
@@ -413,6 +413,8 @@ export default connect(state => {
          view: state.view,
          user: state.user,
          running: state.canvas.running,
+         canUndo: state.canvas.canUndo,
+         canRedo: state.canvas.canRedo,
          unsafe: state.canvas.unsafe,
          unsafeOnlyTiles: state.canvas.unsafeOnlyTiles,
          ignoreBounds: state.canvas.ignoreBounds,

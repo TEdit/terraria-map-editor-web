@@ -1,138 +1,99 @@
 import workerState from "../../workerState.js";
 
 import LAYERS from "../../../utils/dbs/LAYERS.js";
+import { DirtyChunks } from "../../../utils/rendering/worldRenderer.js";
 import { TileFlag } from "terraria-world-file";
+import { commitStep, saveTile } from "./undo.js";
+import { postPixels } from "./pixels.js";
 
-export default async function(data, messageId) {
-    const { from, to } = data;
-    let replacedBlocks = [];
-    let newProperties = {};
-    let fromWire = from.layer == LAYERS.WIRES ? "wire" + from.id.charAt(0).toUpperCase() + from.id.slice(1) : null;
+const WIRE_FLAGS = {
+    red: TileFlag.WIRE_RED,
+    blue: TileFlag.WIRE_BLUE,
+    green: TileFlag.WIRE_GREEN,
+    yellow: TileFlag.WIRE_YELLOW
+};
 
-    // Map wire names to TileFlag values
-    const wireFlagMap = {
-        wireRed: TileFlag.WIRE_RED,
-        wireBlue: TileFlag.WIRE_BLUE,
-        wireGreen: TileFlag.WIRE_GREEN,
-        wireYellow: TileFlag.WIRE_YELLOW,
-    };
-    const fromWireFlag = fromWire ? wireFlagMap[fromWire] : null;
-    const toWireFlag = to.layer == LAYERS.WIRES ? wireFlagMap["wire" + to.id.charAt(0).toUpperCase() + to.id.slice(1)] : null;
+function matches(tiles, i, { layer, id }) {
+    switch (layer) {
+        case LAYERS.TILES: return tiles.hasBlock(i) && tiles.blockId[i] == id;
+        case LAYERS.WALLS: return tiles.wallId[i] !== 0 && tiles.wallId[i] == id;
+        case LAYERS.WIRES: return (tiles.flags[i] & WIRE_FLAGS[id]) !== 0;
+        case LAYERS.LIQUIDS: return tiles.liquidType[i] !== 0 && tiles.liquidType[i] == id;
+        default: return false;
+    }
+}
 
-    const tiles = workerState.worldObject.tiles;
-    const maxTilesX = workerState.worldObject.header.maxTilesX;
-    const maxTilesY = workerState.worldObject.header.maxTilesY;
-    const height = tiles.height;
+function clear(tiles, i, { layer, id }) {
+    switch (layer) {
+        case LAYERS.TILES:
+            tiles.flags[i] &= ~(TileFlag.IS_BLOCK_ACTIVE | TileFlag.SLOPE_MASK);
+            tiles.blockId[i] = 0;
+            tiles.frameX[i] = 0;
+            tiles.frameY[i] = 0;
+            tiles.blockColor[i] = 0;
+            break;
+        case LAYERS.WALLS:
+            tiles.wallId[i] = 0;
+            tiles.wallColor[i] = 0;
+            break;
+        case LAYERS.WIRES:
+            tiles.flags[i] &= ~WIRE_FLAGS[id];
+            break;
+        case LAYERS.LIQUIDS:
+            tiles.liquidType[i] = 0;
+            tiles.liquidAmount[i] = 0;
+            break;
+    }
+}
 
-    const swapOnePercent = maxTilesY / 100;
-    let swapPercentNext = 0;
-    let swapPercent = 0;
-    for (let y = 0; y < maxTilesY; y++) {
-        if (y > swapPercentNext) {
-            swapPercentNext += swapOnePercent;
-            swapPercent++;
-            postMessage({
-                action: "RETURN_PROGRESS",
-                messageId,
-                percent: swapPercent
-            });
+function place(tiles, i, { layer, id }, liquidAmount) {
+    switch (layer) {
+        case LAYERS.TILES:
+            tiles.blockId[i] = parseInt(id);
+            tiles.flags[i] |= TileFlag.IS_BLOCK_ACTIVE;
+            break;
+        case LAYERS.WALLS:
+            tiles.wallId[i] = parseInt(id);
+            break;
+        case LAYERS.WIRES:
+            tiles.flags[i] |= WIRE_FLAGS[id];
+            break;
+        case LAYERS.LIQUIDS:
+            tiles.liquidType[i] = id;
+            tiles.liquidAmount[i] = liquidAmount;
+            break;
+    }
+}
+
+export default function({ from, to }, messageId) {
+    const { tiles } = workerState.worldObject;
+    const dirty = new DirtyChunks();
+
+    commitStep();
+
+    let lastPercent = 0;
+    for (let x = 0; x < tiles.width; x++) {
+        const percent = Math.floor((x + 1) / tiles.width * 100);
+        if (percent > lastPercent) {
+            lastPercent = percent;
+            postMessage({ action: "RETURN_PROGRESS", messageId, percent });
         }
 
-        for (let x = 0; x < maxTilesX; x++) {
-            const i = x * height + y;
+        for (let y = 0; y < tiles.height; y++) {
+            const i = tiles.index(x, y);
+            if (!matches(tiles, i, from)) continue;
 
-            switch (from.layer) {
-                case LAYERS.TILES:
-                    if (tiles.hasBlock(i) && tiles.blockId[i] == from.id) {
-                        // Clear block
-                        tiles.flags[i] &= ~(TileFlag.IS_BLOCK_ACTIVE | TileFlag.SLOPE_MASK);
-                        tiles.frameX[i] = 0;
-                        tiles.frameY[i] = 0;
-                        tiles.blockColor[i] = 0;
+            // One liquid replacing another keeps its amount
+            const liquidAmount = from.layer == LAYERS.LIQUIDS ? tiles.liquidAmount[i] : 255;
 
-                        // Apply replacement
-                        if (to.layer == LAYERS.TILES) {
-                            tiles.blockId[i] = parseInt(to.id);
-                            tiles.flags[i] |= TileFlag.IS_BLOCK_ACTIVE;
-                        } else if (to.layer == LAYERS.WALLS) {
-                            tiles.wallId[i] = parseInt(to.id);
-                        } else if (to.layer == LAYERS.WIRES && toWireFlag) {
-                            tiles.flags[i] |= toWireFlag;
-                        } else if (to.layer == LAYERS.LIQUIDS) {
-                            tiles.liquidType[i] = to.id;
-                            tiles.liquidAmount[i] = 255;
-                        }
-                        replacedBlocks.push([x,y]);
-                    }
-                    break;
-                case LAYERS.WALLS:
-                    if (tiles.wallId[i] !== 0 && tiles.wallId[i] == from.id) {
-                        // Clear wall
-                        tiles.wallId[i] = 0;
-                        tiles.wallColor[i] = 0;
-
-                        // Apply replacement
-                        if (to.layer == LAYERS.TILES) {
-                            tiles.blockId[i] = parseInt(to.id);
-                            tiles.flags[i] |= TileFlag.IS_BLOCK_ACTIVE;
-                        } else if (to.layer == LAYERS.WALLS) {
-                            tiles.wallId[i] = parseInt(to.id);
-                        } else if (to.layer == LAYERS.WIRES && toWireFlag) {
-                            tiles.flags[i] |= toWireFlag;
-                        } else if (to.layer == LAYERS.LIQUIDS) {
-                            tiles.liquidType[i] = to.id;
-                            tiles.liquidAmount[i] = 255;
-                        }
-                        replacedBlocks.push([x,y]);
-                    }
-                    break;
-                case LAYERS.WIRES:
-                    if (fromWireFlag && (tiles.flags[i] & fromWireFlag)) {
-                        tiles.flags[i] &= ~fromWireFlag;
-
-                        // Apply replacement
-                        if (to.layer == LAYERS.TILES) {
-                            tiles.blockId[i] = parseInt(to.id);
-                            tiles.flags[i] |= TileFlag.IS_BLOCK_ACTIVE;
-                        } else if (to.layer == LAYERS.WALLS) {
-                            tiles.wallId[i] = parseInt(to.id);
-                        } else if (to.layer == LAYERS.WIRES && toWireFlag) {
-                            tiles.flags[i] |= toWireFlag;
-                        } else if (to.layer == LAYERS.LIQUIDS) {
-                            tiles.liquidType[i] = to.id;
-                            tiles.liquidAmount[i] = 255;
-                        }
-                        replacedBlocks.push([x,y]);
-                    }
-                    break;
-                case LAYERS.LIQUIDS:
-                    if (tiles.liquidType[i] !== 0 && tiles.liquidType[i] == from.id) {
-                        if (to.layer != LAYERS.LIQUIDS) {
-                            tiles.liquidType[i] = 0;
-                            tiles.liquidAmount[i] = 0;
-                        }
-
-                        // Apply replacement
-                        if (to.layer == LAYERS.TILES) {
-                            tiles.blockId[i] = parseInt(to.id);
-                            tiles.flags[i] |= TileFlag.IS_BLOCK_ACTIVE;
-                        } else if (to.layer == LAYERS.WALLS) {
-                            tiles.wallId[i] = parseInt(to.id);
-                        } else if (to.layer == LAYERS.WIRES && toWireFlag) {
-                            tiles.flags[i] |= toWireFlag;
-                        } else if (to.layer == LAYERS.LIQUIDS) {
-                            tiles.liquidType[i] = to.id;
-                        }
-                        replacedBlocks.push([x,y]);
-                    }
-                    break;
-            }
+            saveTile(i);
+            clear(tiles, i, from);
+            place(tiles, i, to, liquidAmount);
+            dirty.add(x, y);
         }
     }
 
-    postMessage({
-        action: "RETURN_DONE",
-        messageId,
-        replacedBlocks
-    });
+    commitStep();
+    postPixels(dirty.rects());
+    postMessage({ action: "RETURN_DONE", messageId });
 }

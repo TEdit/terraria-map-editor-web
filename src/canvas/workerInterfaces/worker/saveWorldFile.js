@@ -15,11 +15,14 @@ export default async function(data, messageId) {
         messageId
     });
 
-    // Merge main-thread worldObject with worker-held tiles,
+    // Merge main-thread worldObject with worker-held tiles and containers,
     // and remap app naming back to TS library naming for save
     const worldForSave = {
         ...worldObject,
         worldTiles: { tiles: workerState.worldObject.tiles },
+        chests: workerState.worldObject.chests,
+        signs: workerState.worldObject.signs,
+        tileEntities: workerState.worldObject.tileEntities,
         townManager: worldObject.rooms,
     };
     delete worldForSave.tiles;

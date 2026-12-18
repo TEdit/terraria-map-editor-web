@@ -2,9 +2,8 @@
 // Worker interface files import this instead of worker.js.
 const workerState = {
     worldObject: undefined,
-    clipboard: null,
-    undoStack: [],
-    pendingUndoTiles: {}
+    layersVisibility: {},
+    clipboard: null
 };
 
 export default workerState;

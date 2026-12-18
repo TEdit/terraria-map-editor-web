@@ -2,7 +2,9 @@ import workerState from "../../workerState.js";
 
 import editableTiles from "../../../utils/dbs/editable-tiles.js";
 import editableWalls from "../../../utils/dbs/editable-walls.js";
-import { TileFlag } from "terraria-world-file";
+import { beginStep, commitStep, saveTile } from "./undo.js";
+import { postPixels } from "./pixels.js";
+import { worldRects } from "../../../utils/rendering/worldRenderer.js";
 
 const arrayShuffle = (array) => {
     for (let i = array.length - 1; i > 0; i--){
@@ -26,45 +28,31 @@ export default async function(data, messageId) {
     for (const id in editableWalls)
         swappedWallIds[id] = shuffledWallIdsArray.shift();
 
-    const tiles = workerState.worldObject.tiles;
-    const maxTilesX = workerState.worldObject.header.maxTilesX;
-    const maxTilesY = workerState.worldObject.header.maxTilesY;
-    const height = tiles.height;
+    const { tiles, header } = workerState.worldObject;
 
-    const swapOnePercent = maxTilesY / 100;
-    let swapPercentNext = 0;
-    let swapPercent = 0;
-    for (let y = 0; y < maxTilesY; y++) {
-        if (y > swapPercentNext) {
-            swapPercentNext += swapOnePercent;
-            swapPercent++;
-            postMessage({
-                action: "RETURN_PROGRESS",
-                messageId,
-                percent: swapPercent
-            });
+    beginStep(["blockId", "wallId"]);
+
+    let lastPercent = 0;
+    for (let x = 0; x < tiles.width; x++) {
+        const percent = Math.floor((x + 1) / tiles.width * 100);
+        if (percent > lastPercent) {
+            lastPercent = percent;
+            postMessage({ action: "RETURN_PROGRESS", messageId, percent });
         }
 
-        for (let x = 0; x < maxTilesX; x++) {
-            const i = x * height + y;
+        for (let y = 0; y < tiles.height; y++) {
+            const i = tiles.index(x, y);
+            const newBlock = tiles.hasBlock(i) && swappedTileIds[tiles.blockId[i]];
+            const newWall = tiles.wallId[i] !== 0 && swappedWallIds[tiles.wallId[i]];
+            if (!newBlock && !newWall) continue;
 
-            if (tiles.hasBlock(i) && editableTiles[tiles.blockId[i]]) {
-                tiles.blockId[i] = parseInt(swappedTileIds[tiles.blockId[i]]);
-
-                if (tiles.wallId[i] !== 0 && editableWalls[tiles.wallId[i]]) {
-                    tiles.wallId[i] = parseInt(swappedWallIds[tiles.wallId[i]]);
-                    continue;
-                }
-            }
-
-            if (tiles.wallId[i] !== 0 && editableWalls[tiles.wallId[i]]) {
-                tiles.wallId[i] = parseInt(swappedWallIds[tiles.wallId[i]]);
-            }
+            saveTile(i);
+            if (newBlock) tiles.blockId[i] = parseInt(newBlock);
+            if (newWall) tiles.wallId[i] = parseInt(newWall);
         }
     }
 
-    postMessage({
-        action: "RETURN_DONE",
-        messageId
-    });
+    commitStep();
+    postPixels(worldRects(header));
+    postMessage({ action: "RETURN_DONE", messageId });
 }

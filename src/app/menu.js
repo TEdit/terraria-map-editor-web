@@ -22,17 +22,9 @@ const onNewFile = (e, file) => {
 }
 
 const onSaveImage = async () => {
-    const worldImageUrl = Main.extensions.getImageUrl();
     const worldFileName = Main.state.canvas.worldFile.name;
-
-    if (worldImageUrl === null)
-        return;
-
-    let worldPngBlob = await fetch(worldImageUrl);
-    worldPngBlob = await worldPngBlob.blob();
-    worldPngBlob = new Blob([worldPngBlob], { type: "image/png" });
-
-    const worldPngBlobUrl = URL.createObjectURL(worldPngBlob);
+    const { image } = await Main.workerInterfaces.exportImage();
+    const worldPngBlobUrl = URL.createObjectURL(image);
 
     const link = document.createElement("a");
     link.download = worldFileName.replaceAll(" ", "_") + ".png";
@@ -85,6 +77,14 @@ const onExampleMap = async (map) => {
 
     mapFile = new File([mapFile], map + ".wld");
     store.dispatch(stateChange(["canvas", "worldFile"], mapFile));
+}
+
+const onUndo = () => {
+    Main.extensions.undo().catch(error => console.error("undo failed:", error));
+}
+
+const onRedo = () => {
+    Main.extensions.redo().catch(error => console.error("redo failed:", error));
 }
 
 const onToggleToolbar = (value) => {
@@ -227,6 +227,8 @@ export default {
     onCloseFile,
     onSaveImage,
     onSaveFile,
+    onUndo,
+    onRedo,
     onToggleSidebar,
     onToggleToolbar,
     onPluginBlockSwap,

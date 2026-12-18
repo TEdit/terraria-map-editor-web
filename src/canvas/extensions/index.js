@@ -1,11 +1,11 @@
 import loadMap from "./loadMap.js";
 import closeMap from "./closeMap.js";
 import { getMousePosElement, getMousePosImage } from "./getMousePos.js";
-import getImageUrl from "./getImageUrl.js";
 import saveWorldFile from "./saveWorldFile.js";
-import { getTileColor } from "./getTileInfo.js";
+import { undo, redo } from "./history.js";
 import blockSwap from "./blockSwap.js";
 import blockReplace from "./blockReplace.js";
+import renderWorld from "./renderWorld.js";
 import zoom from "./zoom.js";
 
 export default {
@@ -13,9 +13,10 @@ export default {
     closeMap,
     getMousePosElement,
     getMousePosImage,
-    getImageUrl,
     saveWorldFile,
-    getTileColor,
+    undo,
+    redo,
+    renderWorld,
     blockSwap,
     blockReplace,
     zoom

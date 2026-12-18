@@ -29,10 +29,15 @@ main namespace contains everything canvas related and can be imported.
     /*
      * basics of rendering the map
      */
-    map consists of layers defined in /utils/dbs/LAYERS.js (enum).
-    every layer has its own ImageData - array of rgba bytes, 4 * mapWidth * mapHeight. You can edit this ImageData directly through Main.layersImages[LAYER] or extensions (preferably).
-    editing a layer image wont result in canvas change. to update a layer you have to push its image to a layer context. you can do it through Main.updateLayers([layer]). this is useful because you can avoid somewhat expensive layers updates when doing many operations and only need to show the result.
-    all layer contexts are copied to the main canvas context every tick, their order is based on the LAYERS object order, NOT their value in the object.
+    the world is drawn as one image, one pixel per tile, with all visible layers and paint blended. layers are defined in /utils/dbs/LAYERS.js (enum).
+    only the worker renders it (/utils/rendering/worldRenderer.js), because it has the tiles. it sends rectangles of pixels in PIXELS messages and Main.drawPixels puts them on the Main.worldCtx canvas.
+    after an edit the worker sends the changed parts. when a layer is toggled it sends the whole world again, Main.extensions.renderWorld().
+    Main.worldCtx is copied to the main canvas every tick, world points and NPCs are drawn over it.
+
+    /*
+     * undo
+     */
+    worker functions call saveTile(i) before changing a tile and commitStep() at the end of an undo step (/workerInterfaces/worker/undo.js).
 
     /*
      * editing the map tiles

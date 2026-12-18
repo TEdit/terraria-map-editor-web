@@ -1,16 +1,20 @@
 import Main from "../main.js";
 
-import { onPencilUp } from "../tools/pencil.js";
-import { onEraserUp } from "../tools/eraser.js";
+import { extendStroke, endStroke } from "../tools/stroke.js";
 import { onSelectionMouseUp } from "../tools/selection.js";
 
 export default function(e) {
     Main.canvas.classList.remove("cursorGrabbed");
 
-    if (Main.state.toolbar.tool == "pencil")
-        onPencilUp(e);
-    else if (Main.state.toolbar.tool == "eraser")
-        onEraserUp(e);
-    else if (Main.state.toolbar.tool == "select")
+    if (e.button === 0) {
+        // The mouse can have moved since the last mousemove
+        if (e.target === Main.canvas) {
+            [Main.mousePosImageX, Main.mousePosImageY, Main.mousePosElementX, Main.mousePosElementY] = Main.extensions.getMousePosImage(e, true);
+            extendStroke();
+        }
+        endStroke();
+    }
+
+    if (Main.state.toolbar.tool == "select")
         onSelectionMouseUp(e);
 }

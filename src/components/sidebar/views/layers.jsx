@@ -6,11 +6,16 @@ import { stateToggle } from "../../../state/state.js";
 import { EyeIcon } from "../../icon.jsx";
 import "../../styles/sidebar/views/layers.css";
 
+import Main from "../../../canvas/main.js";
 import LAYERS from "../../../utils/dbs/LAYERS.js";
 
 function SidebarCategoryLayers({ layersVisibility, stateToggle }) {
    const onLayerClick = (LAYER) => {
       stateToggle(["layersVisibility", LAYER]);
+
+      // World points and NPCs are drawn over the world image on every frame
+      if (Main.worldCtx && Object.values(LAYERS).includes(LAYER))
+         Main.extensions.renderWorld().catch(error => console.error("Redrawing the layers failed:", error));
    }
 
    return (

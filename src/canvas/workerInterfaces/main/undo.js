@@ -7,3 +7,7 @@ export function finalizeUndo() {
 export function performUndo() {
     return WorkerMessaging.sendMessage("UNDO", {});
 }
+
+export function performRedo() {
+    return WorkerMessaging.sendMessage("REDO", {});
+}

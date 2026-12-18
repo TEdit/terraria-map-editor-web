@@ -9,6 +9,15 @@ export function copySelection(selection) {
     });
 }
 
+export function cutSelection(selection) {
+    return WorkerMessaging.sendMessage("CUT_SELECTION", {
+        x1: selection.x1,
+        y1: selection.y1,
+        x2: selection.x2,
+        y2: selection.y2
+    });
+}
+
 export function pasteClipboard(anchorX, anchorY) {
     return WorkerMessaging.sendMessage("PASTE_CLIPBOARD", {
         anchorX,

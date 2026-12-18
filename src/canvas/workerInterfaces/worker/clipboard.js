@@ -1,17 +1,29 @@
 import workerState from "../../workerState.js";
-import { pushRegionUndo } from "./undo.js";
+import { commitStep, saveContainers, saveTile } from "./undo.js";
+import { postPixels } from "./pixels.js";
+
+// A selection can reach past the edge of a world narrower than the view
+function clampSelection({ x1, y1, x2, y2 }) {
+    const { width, height } = workerState.worldObject.tiles;
+    return { x1, y1, x2: Math.min(x2, width - 1), y2: Math.min(y2, height - 1) };
+}
 
 /**
  * Copy the selected region into the clipboard buffer.
  * Stores tiles as SoA typed arrays (column-major) plus chests, signs, and tile entities
  * with positions remapped to 0-based relative coordinates.
  */
-export function copySelection(data, messageId) {
-    const { x1, y1, x2, y2 } = data;
+function storeSelection(data) {
+    const srcTiles = workerState.worldObject.tiles;
+    const { x1, y1, x2, y2 } = clampSelection(data);
+    if (x1 > x2 || y1 > y2) {
+        workerState.clipboard = null;
+        return;
+    }
+
     const width = x2 - x1 + 1;
     const height = y2 - y1 + 1;
     const count = width * height;
-    const srcTiles = workerState.worldObject.tiles;
 
     const clipboard = {
         width,
@@ -83,40 +95,71 @@ export function copySelection(data, messageId) {
     }
 
     workerState.clipboard = clipboard;
+}
 
-    postMessage({
-        action: "RETURN_DONE",
-        messageId,
-        clipboardSize: { width, height }
-    });
+export function copySelection(data, messageId) {
+    storeSelection(data);
+    postMessage({ action: "RETURN_DONE", messageId });
+}
+
+// One command, so that no other edit comes between the copy and the clear
+export function cutSelection(data, messageId) {
+    storeSelection(data);
+    clearSelection(data, messageId);
+}
+
+// Returns the list with the copied items in it, in place of items at the same position.
+// An item that is already there unchanged is kept, so that pasting it is not an edit.
+function pasteContainers(list, copied, anchorX, anchorY) {
+    const { maxTilesX, maxTilesY } = workerState.worldObject.header;
+
+    for (const item of copied) {
+        const x = item.position.x + anchorX;
+        const y = item.position.y + anchorY;
+        if (x < 0 || x >= maxTilesX || y < 0 || y >= maxTilesY) continue;
+
+        const pasted = { ...structuredClone(item), position: { x, y } };
+        const isThere = ({ position }) => position.x === x && position.y === y;
+        const current = list.filter(isThere);
+        if (current.length === 1 && JSON.stringify(current[0]) === JSON.stringify(pasted)) continue;
+
+        list = [...list.filter(other => !isThere(other)), pasted];
+    }
+    return list;
 }
 
 /**
  * Paste the clipboard buffer into the world at the given anchor position.
- * Returns updated tiles for rendering and full container arrays for main thread sync.
  */
 export function pasteClipboard(data, messageId) {
     const { anchorX, anchorY } = data;
     const clipboard = workerState.clipboard;
 
     if (!clipboard) {
-        postMessage({ action: "RETURN_EDIT_TILES", messageId, updatedTiles: [] });
+        postMessage({ action: "RETURN_DONE", messageId });
         return;
     }
 
     const dstTiles = workerState.worldObject.tiles;
     const maxX = workerState.worldObject.header.maxTilesX;
     const maxY = workerState.worldObject.header.maxTilesY;
-    const updatedTiles = [];
 
-    // Snapshot the target region for undo before modifying
-    const undoX1 = Math.max(0, anchorX);
-    const undoY1 = Math.max(0, anchorY);
-    const undoX2 = Math.min(maxX - 1, anchorX + clipboard.width - 1);
-    const undoY2 = Math.min(maxY - 1, anchorY + clipboard.height - 1);
-    if (undoX1 <= undoX2 && undoY1 <= undoY2) {
-        pushRegionUndo(undoX1, undoY1, undoX2, undoY2);
+    // The part of the clipboard that lands inside the world
+    const x = Math.max(0, anchorX);
+    const y = Math.max(0, anchorY);
+    const area = {
+        x,
+        y,
+        width: Math.min(maxX, anchorX + clipboard.width) - x,
+        height: Math.min(maxY, anchorY + clipboard.height) - y
+    };
+    if (area.width <= 0 || area.height <= 0) {
+        postMessage({ action: "RETURN_DONE", messageId });
+        return;
     }
+
+    commitStep();
+    saveContainers();
 
     // Paste tile data
     for (let dx = 0; dx < clipboard.width; dx++) {
@@ -128,6 +171,7 @@ export function pasteClipboard(data, messageId) {
             const srcIdx = dx * clipboard.height + dy;
             const dstIdx = dstTiles.index(worldX, worldY);
 
+            saveTile(dstIdx);
             dstTiles.blockId[dstIdx] = clipboard.tiles.blockId[srcIdx];
             dstTiles.frameX[dstIdx] = clipboard.tiles.frameX[srcIdx];
             dstTiles.frameY[dstIdx] = clipboard.tiles.frameY[srcIdx];
@@ -137,90 +181,38 @@ export function pasteClipboard(data, messageId) {
             dstTiles.liquidAmount[dstIdx] = clipboard.tiles.liquidAmount[srcIdx];
             dstTiles.liquidType[dstIdx] = clipboard.tiles.liquidType[srcIdx];
             dstTiles.flags[dstIdx] = clipboard.tiles.flags[srcIdx];
-
-            updatedTiles.push({ x: worldX, y: worldY, tile: dstTiles.getTile(worldX, worldY) });
         }
     }
 
-    // Paste chests: remap to world coords, replace conflicts
-    if (clipboard.chests.length > 0 && workerState.worldObject.chests?.chests) {
-        clipboard.chests.forEach(c => {
-            const wx = c.position.x + anchorX;
-            const wy = c.position.y + anchorY;
-            if (wx < 0 || wx >= maxX || wy < 0 || wy >= maxY) return;
+    const { chests, signs, tileEntities } = workerState.worldObject;
+    if (chests?.chests) chests.chests = pasteContainers(chests.chests, clipboard.chests, anchorX, anchorY);
+    if (signs?.signs) signs.signs = pasteContainers(signs.signs, clipboard.signs, anchorX, anchorY);
+    if (tileEntities?.entities) tileEntities.entities = pasteContainers(tileEntities.entities, clipboard.tileEntities, anchorX, anchorY);
 
-            workerState.worldObject.chests.chests =
-                workerState.worldObject.chests.chests.filter(
-                    ec => ec.position.x !== wx || ec.position.y !== wy
-                );
-            workerState.worldObject.chests.chests.push({
-                ...structuredClone(c),
-                position: { x: wx, y: wy }
-            });
-        });
-    }
-
-    // Paste signs
-    if (clipboard.signs.length > 0 && workerState.worldObject.signs?.signs) {
-        clipboard.signs.forEach(s => {
-            const wx = s.position.x + anchorX;
-            const wy = s.position.y + anchorY;
-            if (wx < 0 || wx >= maxX || wy < 0 || wy >= maxY) return;
-
-            workerState.worldObject.signs.signs =
-                workerState.worldObject.signs.signs.filter(
-                    es => es.position.x !== wx || es.position.y !== wy
-                );
-            workerState.worldObject.signs.signs.push({
-                ...structuredClone(s),
-                position: { x: wx, y: wy }
-            });
-        });
-    }
-
-    // Paste tile entities
-    if (clipboard.tileEntities.length > 0 && workerState.worldObject.tileEntities?.entities) {
-        clipboard.tileEntities.forEach(e => {
-            const wx = e.position.x + anchorX;
-            const wy = e.position.y + anchorY;
-            if (wx < 0 || wx >= maxX || wy < 0 || wy >= maxY) return;
-
-            workerState.worldObject.tileEntities.entities =
-                workerState.worldObject.tileEntities.entities.filter(
-                    ee => ee.position.x !== wx || ee.position.y !== wy
-                );
-            workerState.worldObject.tileEntities.entities.push({
-                ...structuredClone(e),
-                position: { x: wx, y: wy }
-            });
-        });
-    }
-
-    postMessage({
-        action: "RETURN_EDIT_TILES",
-        messageId,
-        updatedTiles,
-        chests: workerState.worldObject.chests?.chests || [],
-        signs: workerState.worldObject.signs?.signs || [],
-        tileEntities: workerState.worldObject.tileEntities?.entities || []
-    });
+    commitStep();
+    postPixels([area]);
+    postMessage({ action: "RETURN_DONE", messageId });
 }
 
 /**
  * Clear all tile data and remove containers in the selected region.
- * Returns updated tiles for rendering and full container arrays for main thread sync.
  */
 export function clearSelection(data, messageId) {
-    const { x1, y1, x2, y2 } = data;
+    const { x1, y1, x2, y2 } = clampSelection(data);
     const tiles = workerState.worldObject.tiles;
-    const updatedTiles = [];
+    if (x1 > x2 || y1 > y2) {
+        postMessage({ action: "RETURN_DONE", messageId });
+        return;
+    }
+    const area = { x: x1, y: y1, width: x2 - x1 + 1, height: y2 - y1 + 1 };
 
-    // Snapshot the region for undo before clearing
-    pushRegionUndo(x1, y1, x2, y2);
+    commitStep();
+    saveContainers();
 
     for (let x = x1; x <= x2; x++) {
         for (let y = y1; y <= y2; y++) {
             const i = tiles.index(x, y);
+            saveTile(i);
             tiles.blockId[i] = 0;
             tiles.frameX[i] = 0;
             tiles.frameY[i] = 0;
@@ -230,8 +222,6 @@ export function clearSelection(data, messageId) {
             tiles.liquidAmount[i] = 0;
             tiles.liquidType[i] = 0;
             tiles.flags[i] = 0;
-
-            updatedTiles.push({ x, y, tile: tiles.getTile(x, y) });
         }
     }
 
@@ -260,12 +250,7 @@ export function clearSelection(data, messageId) {
             );
     }
 
-    postMessage({
-        action: "RETURN_EDIT_TILES",
-        messageId,
-        updatedTiles,
-        chests: workerState.worldObject.chests?.chests || [],
-        signs: workerState.worldObject.signs?.signs || [],
-        tileEntities: workerState.worldObject.tileEntities?.entities || []
-    });
+    commitStep();
+    postPixels([area]);
+    postMessage({ action: "RETURN_DONE", messageId });
 }

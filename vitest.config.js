@@ -1,6 +1,13 @@
+import { fileURLToPath } from 'node:url';
 import { defineConfig } from 'vitest/config';
 
 export default defineConfig({
+  resolve: {
+    alias: {
+      'terraria-world-file/browser': fileURLToPath(new URL('./terraria-world-file-ts/src/platform/browser.ts', import.meta.url)),
+      'terraria-world-file': fileURLToPath(new URL('./terraria-world-file-ts/src/index.ts', import.meta.url))
+    }
+  },
   test: {
     environment: 'jsdom',
     globals: true,

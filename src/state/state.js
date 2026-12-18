@@ -12,6 +12,8 @@ const GENERAL_FIRE = "twe/app/GENERAL_FIRE";
 let defaultState = {
     canvas: {
         running: false,
+        canUndo: false,
+        canRedo: false,
         worldFile: undefined,
         worldObject: null,
         unsafe: false,
