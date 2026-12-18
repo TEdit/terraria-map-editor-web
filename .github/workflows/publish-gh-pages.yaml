@@ -19,7 +19,8 @@ concurrency:
 
 jobs:
   build:
-    runs-on: ubuntu-latest
+    # Playwright supports only certain Ubuntu versions, so ubuntu-latest can break this job
+    runs-on: ubuntu-24.04
 
     steps:
     - name: Checkout code
