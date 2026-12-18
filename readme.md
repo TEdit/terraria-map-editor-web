@@ -2,7 +2,7 @@
 
 A browser-based Terraria world file editor. Open, view, and edit your Terraria world files without installing anything.
 
-Supports world files from Terraria 1.3.5.3 through 1.4.4.9.
+Supports world files from Terraria 1.3.5.3 through 1.4.6.2.
 
 See the [changelog](src/changelog.json) for version history.
 

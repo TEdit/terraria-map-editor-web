@@ -333,6 +333,13 @@ function SidebarCategoryGeneral({ stateChange, fileFormatHeader, header, unsafeO
                         <OptionbarInputCheckbox value={header.noLightningSeed} onChange={(value) => {setHeaderKey("noLightningSeed", value)}} />
                      </>
                   }
+                  {
+                     version >= 328 &&
+                     <>
+                        <span>No Spiders</span>
+                        <OptionbarInputCheckbox value={header.noSpidersSeed} onChange={(value) => {setHeaderKey("noSpidersSeed", value)}} />
+                     </>
+                  }
                </>
             :
                <>
