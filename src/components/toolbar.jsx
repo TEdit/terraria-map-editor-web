@@ -1,15 +1,19 @@
 import React, { useEffect } from "react";
 import { connect } from "react-redux";
 import { stateChange } from "../state/state.js";
+import { getToolLayer } from "../state/optionbar.js";
 
 import Tool from "./toolbar/tool.jsx";
 import "./styles/toolbar.css";
 
 import toolsConfig from "../app/tools.js";
 
-function Toolbar({ show, selectedTool, stateChange }) {
+function Toolbar({ show, selectedTool, layer, stateChange }) {
    const onToolClick = (toolName) => {
-      stateChange(["toolbar", "tool"], toolName);
+      stateChange([
+         [["toolbar", "tool"], toolName],
+         [["optionbar", "layer"], getToolLayer(toolName, layer)]
+      ]);
    };
 
    return (
@@ -29,7 +33,8 @@ function Toolbar({ show, selectedTool, stateChange }) {
 export default connect(state => {
       return {
          show: state.view.toolbar,
-         selectedTool: state.toolbar.tool
+         selectedTool: state.toolbar.tool,
+         layer: state.optionbar.layer
       }
    }, { stateChange }
 )(Toolbar);

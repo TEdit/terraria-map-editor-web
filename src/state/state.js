@@ -1,5 +1,6 @@
 import localSettings from "../utils/localSettings.js";
 import LAYERS from "../utils/dbs/LAYERS.js";
+import { loadOptionbar } from "./optionbar.js";
 
 /*
     i know this way of use may defeat some purpose of the redux, but i found it to make the most sense for me in this app
@@ -38,73 +39,7 @@ let defaultState = {
     toolbar: {
         tool: "move"
     },
-    optionbar: localSettings.get("optionbarState", {
-        layer: LAYERS.TILES,
-        size: [6, 6],
-        id: null,
-        ordered: false,
-        locked: true,
-        worldPoint: "Spawn point",
-        brushShape: "square",
-        radius: 500,  // Default radius for bucket fill (500 tiles)
-
-        // Tile editing options - defines which properties to apply during tile editing
-        tileEditOptions: {
-            // Layer/mode - determines which properties get applied during edits
-            layer: LAYERS.TILES,
-
-            // Block/Tile properties
-            blockId: null,
-            editBlockId: true,  // Default: edit the tile ID
-            editBlockColor: false,
-            blockColor: 0,
-            editSlope: false,
-            slope: undefined,
-
-            // Block coatings (v269+ / 1.4.4+)
-            editInvisibleBlock: false,
-            invisibleBlock: false,
-            editFullBrightBlock: false,
-            fullBrightBlock: false,
-
-            // Wall properties
-            wallId: null,
-            editWallId: true,  // Default: edit the wall ID
-            editWallColor: false,
-            wallColor: 0,
-
-            // Wall coatings (v269+ / 1.4.4+)
-            editInvisibleWall: false,
-            invisibleWall: false,
-            editFullBrightWall: false,
-            fullBrightWall: false,
-
-            // Wire properties
-            wireRed: false,
-            editWireRed: false,
-            wireGreen: false,
-            editWireGreen: false,
-            wireBlue: false,
-            editWireBlue: false,
-            wireYellow: false,
-            editWireYellow: false,
-
-            // Actuator properties (only valid when blockId > 0)
-            editActuator: false,
-            actuator: false,
-            editActuated: false,
-            actuated: false,
-
-            // Liquid properties
-            editLiquidType: false,
-            liquidType: 1,
-            editLiquidAmount: false,
-            liquidAmount: 255,
-
-            // Block/liquid interaction
-            overwriteLiquids: true
-        }
-    }),
+    optionbar: loadOptionbar(localSettings.get("optionbarState")),
     selection: {
         active: false,
         x1: 0,
